@@ -1,0 +1,399 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <title>Panel de Estrategia & Trading Simulado</title>
+  <link rel="stylesheet" href="/styles.css" />
+  <style>
+    .layout {
+      display: grid;
+      grid-template-columns: 1.4fr 1.6fr;
+      gap: 24px;
+    }
+    .card {
+      padding: 16px 18px;
+      border-radius: 16px;
+      background: rgba(15, 23, 42, 0.95);
+      border: 1px solid #1f2937;
+      box-shadow: 0 10px 25px rgba(0, 0, 0, 0.35);
+    }
+    .card h2 {
+      margin-top: 0;
+      margin-bottom: 8px;
+      font-size: 20px;
+    }
+    .subtitle-small {
+      font-size: 13px;
+      color: #9ca3af;
+      margin-bottom: 10px;
+    }
+    .signals-list {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      margin-top: 8px;
+    }
+    .signal-item {
+      padding: 8px 10px;
+      border-radius: 10px;
+      background: rgba(15, 23, 42, 0.98);
+      border: 1px solid #1f2937;
+      font-size: 14px;
+    }
+    .signal-item-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 4px;
+      font-weight: 600;
+    }
+    .signal-item-time {
+      font-size: 12px;
+      color: #9ca3af;
+    }
+    .controls {
+      margin-top: 10px;
+    }
+    .controls select {
+      padding: 6px 10px;
+      border-radius: 9999px;
+      border: 1px solid #4b5563;
+      background: #020617;
+      color: #e5e7eb;
+    }
+    button {
+      padding: 8px 16px;
+      border-radius: 9999px;
+      border: none;
+      cursor: pointer;
+      font-weight: 600;
+      background: #16a34a;
+      color: white;
+      margin-left: 8px;
+    }
+    button.sell {
+      background: #dc2626;
+    }
+    .summary {
+      margin-top: 10px;
+      padding: 10px 12px;
+      border-radius: 10px;
+      background: #022c22;
+      border: 1px solid #16a34a;
+      font-size: 14px;
+    }
+    .summary.negative {
+      background: #450a0a;
+      border-color: #dc2626;
+    }
+    .summary span {
+      font-weight: 700;
+    }
+    .positions, .stats {
+      margin-top: 8px;
+      font-family: monospace;
+      font-size: 13px;
+      background: #020617;
+      padding: 8px 10px;
+      border-radius: 8px;
+      max-height: 140px;
+      overflow-y: auto;
+      white-space: pre-line;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>Panel de Estrategia & Trading Simulado</h1>
+    <p class="subtitle">
+      El backend sigue recibiendo señales por Kafka. Aquí solo mostramos un resumen sencillo y un simulador de órdenes.
+    </p>
+
+    <div class="layout">
+      <!-- Columna izquierda: señales que vienen del backend -->
+      <div class="card">
+        <h2>Señales de inversión recientes</h2>
+        <p class="subtitle-small">
+          Señales que el motor de análisis publica en el topic <code>trading_signals</code> y este servicio envía por WebSocket.
+        </p>
+
+        <div id="signals" class="signals-list"></div>
+      </div>
+
+      <!-- Columna derecha: simulador de trading -->
+      <div class="card">
+        <h2>Simulador de trading</h2>
+        <p class="subtitle-small">
+          Las órdenes NO van a un broker real. Sirve para mostrar posiciones, estadísticas y resultado de operaciones.
+        </p>
+
+        <div class="controls">
+          <label>
+            Activo:
+            <select id="asset-select">
+              <option value="BTC">BTC</option>
+              <option value="ETH">ETH</option>
+              <option value="EURUSD">EURUSD</option>
+              <option value="GOOGL">GOOGL</option>
+            </select>
+          </label>
+
+          <button id="buy-btn">Comprar 1</button>
+          <button id="sell-btn" class="sell">Vender 1</button>
+        </div>
+
+        <div id="recommendation" class="summary">
+          Recomendación para <span>BTC</span>: sin señales recientes. Esperar.
+        </div>
+
+        <h3 style="margin-top:12px; margin-bottom:4px;">Posiciones simuladas</h3>
+        <div id="positions" class="positions"></div>
+
+        <h3 style="margin-top:12px; margin-bottom:4px;">Estadísticas de tus órdenes</h3>
+        <div id="stats" class="stats"></div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // -------------------------
+    // 1. SEÑALES DESDE BACKEND
+    // -------------------------
+    const signalsDiv = document.getElementById("signals");
+    const ws = new WebSocket(`ws://${location.host}`);
+
+    let emptySignalsMsg = document.createElement("div");
+    emptySignalsMsg.className = "signal-item";
+    emptySignalsMsg.textContent = "Esperando señales del motor de análisis...";
+    signalsDiv.appendChild(emptySignalsMsg);
+
+    const lastSignalByAsset = {}; // asset -> timestamp ms
+
+    function addSignalCard(signal) {
+      const { asset, signal: sig, reason, timestamp } = signal;
+      const wrapper = document.createElement("div");
+      wrapper.className = "signal-item";
+      wrapper.innerHTML = `
+        <div class="signal-item-header">
+          <span>${asset} → ${sig}</span>
+          <span class="signal-item-time">${new Date(timestamp).toLocaleTimeString()}</span>
+        </div>
+        <div>${reason}</div>
+      `;
+      signalsDiv.prepend(wrapper);
+      // mantenemos solo las últimas 5
+      while (signalsDiv.childNodes.length > 5) {
+        signalsDiv.removeChild(signalsDiv.lastChild);
+      }
+    }
+
+    function renderRecommendation() {
+      const recommendationDiv = document.getElementById("recommendation");
+      const assetSelect = document.getElementById("asset-select");
+      const asset = assetSelect.value;
+      const spanAsset = recommendationDiv.querySelector("span");
+      spanAsset.textContent = asset;
+
+      const lastTs = lastSignalByAsset[asset];
+
+      recommendationDiv.classList.remove("negative");
+      if (!lastTs) {
+        recommendationDiv.innerHTML =
+          'Recomendación para <span>' + asset +
+          "</span>: sin señales recientes. Esperar.";
+        return;
+      }
+
+      const diffMin = (Date.now() - lastTs) / 60000;
+      if (diffMin <= 2) {
+        recommendationDiv.innerHTML =
+          'Recomendación para <span>' + asset +
+          "</span>: <b>COMPRAR</b> (señal BUY hace " +
+          diffMin.toFixed(1) + " min).";
+      } else {
+        recommendationDiv.classList.add("negative");
+        recommendationDiv.innerHTML =
+          'Recomendación para <span>' + asset +
+          "</span>: <b>MANTENER / CERRAR</b> (última señal BUY hace " +
+          diffMin.toFixed(1) + " min).";
+      }
+    }
+
+    ws.onmessage = (event) => {
+      const msg = JSON.parse(event.data);
+      const { asset, signal: sig, reason } = msg;
+
+      if (emptySignalsMsg) {
+        emptySignalsMsg.remove();
+        emptySignalsMsg = null;
+      }
+
+      const fullSignal = {
+        asset,
+        signal: sig,
+        reason,
+        timestamp: Date.now(),
+      };
+
+      lastSignalByAsset[asset] = fullSignal.timestamp;
+      addSignalCard(fullSignal);
+      renderRecommendation();
+    };
+
+    // -------------------------
+    // 2. SIMULADOR DE TRADING
+    // -------------------------
+    const assets = ["BTC", "ETH", "EURUSD", "GOOGL"];
+
+    // Rangos de precios simulados por activo
+    const priceRanges = {
+      BTC: [15000, 65000],
+      ETH: [800, 5000],
+      EURUSD: [0.9, 1.3],
+      GOOGL: [80, 300],
+    };
+
+    function randomPrice(asset) {
+      const [min, max] = priceRanges[asset] || [10, 1000];
+      return +(min + Math.random() * (max - min)).toFixed(2);
+    }
+
+    function fmt(n) {
+      return n.toFixed(2);
+    }
+
+    // Estado del simulador
+    const positions = {};   // asset -> cantidad
+    const avgPrice = {};    // asset -> precio medio de compra
+    const realizedPnL = {}; // asset -> PnL realizado
+    const tradesByAsset = {}; // asset -> {buys, sells}
+    let totalRealizedPnL = 0;
+
+    const tradeStats = {
+      totalBuys: 0,
+      totalSells: 0,
+      lastAction: "Ninguna todavía",
+    };
+
+    for (const a of assets) {
+      realizedPnL[a] = 0;
+      tradesByAsset[a] = { buys: 0, sells: 0 };
+    }
+
+    // DOM del simulador
+    const assetSelect = document.getElementById("asset-select");
+    const buyBtn = document.getElementById("buy-btn");
+    const sellBtn = document.getElementById("sell-btn");
+    const positionsDiv = document.getElementById("positions");
+    const statsDiv = document.getElementById("stats");
+    const recommendationDiv = document.getElementById("recommendation");
+
+    function renderPositions() {
+      if (Object.keys(positions).length === 0) {
+        positionsDiv.textContent = "Sin posiciones abiertas.";
+        return;
+      }
+      let text = "Posiciones simuladas:\n";
+      for (const asset of Object.keys(positions)) {
+        const qty = positions[asset];
+        const ap = avgPrice[asset] || 0;
+        text += `${asset}: ${qty} unidades (precio medio ${fmt(ap)})\n`;
+      }
+      positionsDiv.textContent = text;
+    }
+
+    function renderStats() {
+      const totalOrders = tradeStats.totalBuys + tradeStats.totalSells;
+      let text = "";
+      text += `Órdenes totales: ${totalOrders}\n`;
+      text += `Compras: ${tradeStats.totalBuys} | Ventas: ${tradeStats.totalSells}\n`;
+      text += "Ganancia/Pérdida realizada por activo:\n";
+      for (const a of assets) {
+        text += `  ${a}: ${fmt(realizedPnL[a])}\n`;
+      }
+      text += `\nÚltima acción: ${tradeStats.lastAction}`;
+      statsDiv.textContent = text;
+    }
+
+    function renderSummary(extra = "") {
+      const spanAsset = recommendationDiv.querySelector("span");
+      const currentAsset = spanAsset ? spanAsset.textContent : "";
+      const base = totalRealizedPnL >= 0 ? "Ganancia" : "Pérdida";
+      const cssNegative = totalRealizedPnL < 0;
+
+      recommendationDiv.classList.toggle("negative", cssNegative);
+
+      recommendationDiv.innerHTML =
+        `${base} total realizada: <span>${fmt(totalRealizedPnL)}</span>. ` +
+        (extra || `Recomendación para ${currentAsset || "BTC"}: sin señales recientes. Esperar.`);
+    }
+
+    renderPositions();
+    renderStats();
+    renderRecommendation();
+
+    buyBtn.onclick = () => {
+      const asset = assetSelect.value;
+      const price = randomPrice(asset);
+
+      const prevQty = positions[asset] || 0;
+      const newQty = prevQty + 1;
+      const prevAvg = avgPrice[asset] || price;
+      const newAvg = (prevAvg * prevQty + price) / newQty;
+
+      positions[asset] = newQty;
+      avgPrice[asset] = newAvg;
+
+      tradesByAsset[asset].buys += 1;
+      tradeStats.totalBuys += 1;
+      tradeStats.lastAction = `Compraste 1 ${asset} a ${fmt(price)} (precio simulado).`;
+
+      renderPositions();
+      renderStats();
+      renderSummary(`Última operación: compra de 1 ${asset} a ${fmt(price)}.`);
+    };
+
+    sellBtn.onclick = () => {
+      const asset = assetSelect.value;
+      const currentQty = positions[asset] || 0;
+
+      if (currentQty <= 0) {
+        tradeStats.lastAction = `Intentaste vender ${asset} sin posición abierta.`;
+        renderStats();
+        renderSummary("No hay posición para vender ese activo.");
+        return;
+      }
+
+      const price = randomPrice(asset);
+      const entryPrice = avgPrice[asset] || price;
+
+      const pnl = price - entryPrice; // para 1 unidad
+      realizedPnL[asset] += pnl;
+      totalRealizedPnL += pnl;
+
+      const newQty = currentQty - 1;
+      positions[asset] = newQty;
+      if (newQty === 0) {
+        delete positions[asset];
+        delete avgPrice[asset];
+      }
+
+      tradesByAsset[asset].sells += 1;
+      tradeStats.totalSells += 1;
+      tradeStats.lastAction =
+        `Vendiste 1 ${asset} a ${fmt(price)} (precio medio ${fmt(entryPrice)}). ` +
+        `Resultado de la operación: ${fmt(pnl)}.`;
+
+      renderPositions();
+      renderStats();
+      renderSummary(
+        `Última operación: venta de 1 ${asset} a ${fmt(price)} (resultado ${fmt(pnl)}).`
+      );
+    };
+
+    assetSelect.onchange = () => {
+      renderRecommendation();
+    };
+  </script>
+</body>
+</html>

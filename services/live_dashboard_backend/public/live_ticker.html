@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <title>Ticker en Vivo</title>
+  <link rel="stylesheet" href="/styles.css" />
+  <style>
+    .history-wrapper {
+      margin-top: 24px;
+    }
+    .history-title {
+      margin-bottom: 8px;
+      font-size: 18px;
+    }
+    .history-table {
+      font-size: 14px;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>📈 Ticker de Precios en Vivo</h1>
+    <p class="subtitle">
+      Datos simulados (Hot-Path: RabbitMQ → WebSocket)
+    </p>
+
+    <!-- Último precio por activo -->
+    <table id="prices-table">
+      <thead>
+        <tr>
+          <th>Activo</th>
+          <th>Precio</th>
+          <th>Última actualización</th>
+        </tr>
+      </thead>
+      <tbody id="prices-body"></tbody>
+    </table>
+
+    <!-- Historial de ticks -->
+    <div class="history-wrapper">
+      <h2 class="history-title">Historial reciente de ticks</h2>
+      <table class="history-table">
+        <thead>
+          <tr>
+            <th>Hora</th>
+            <th>Activo</th>
+            <th>Precio</th>
+          </tr>
+        </thead>
+        <tbody id="history-body"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <script>
+    const tableBody = document.getElementById("prices-body");
+    const historyBody = document.getElementById("history-body");
+    const rows = {};
+    const MAX_HISTORY_ROWS = 50;
+
+    // WebSocket contra el backend de live_dashboard
+    const ws = new WebSocket(`ws://${location.host}`);
+
+    ws.onmessage = (event) => {
+      const tick = JSON.parse(event.data);
+      const { asset, price } = tick;
+      const now = new Date().toLocaleTimeString();
+
+      // 1) Tabla de último precio por activo
+      if (!rows[asset]) {
+        const tr = document.createElement("tr");
+        tr.innerHTML = `
+          <td>${asset}</td>
+          <td class="price">${price}</td>
+          <td class="time">${now}</td>
+        `;
+        tableBody.appendChild(tr);
+        rows[asset] = tr;
+      } else {
+        const tr = rows[asset];
+        tr.querySelector(".price").textContent = price;
+        tr.querySelector(".time").textContent = now;
+      }
+
+      // 2) Historial: agregamos una fila arriba de todo
+      const hr = document.createElement("tr");
+      hr.innerHTML = `
+        <td>${now}</td>
+        <td>${asset}</td>
+        <td>${price}</td>
+      `;
+      historyBody.prepend(hr);
+
+      // Limitamos a las últimas 50 filas para que no crezca infinito
+      while (historyBody.rows.length > MAX_HISTORY_ROWS) {
+        historyBody.deleteRow(historyBody.rows.length - 1);
+      }
+    };
+  </script>
+</body>
+</html>

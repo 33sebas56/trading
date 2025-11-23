@@ -1,0 +1,10 @@
+{
+  "name": "investment_dashboard_backend",
+  "version": "1.0.0",
+  "main": "index.js",
+  "dependencies": {
+    "express": "^4.19.2",
+    "kafkajs": "^2.2.4",
+    "ws": "^8.16.0"
+  }
+}

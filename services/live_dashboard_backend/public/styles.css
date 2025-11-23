@@ -1,0 +1,45 @@
+body {
+  margin: 0;
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  background: radial-gradient(circle at top, #111827, #020617);
+  color: #e5e7eb;
+}
+.container {
+  max-width: 900px;
+  margin: 40px auto;
+  padding: 24px;
+  background: rgba(15, 23, 42, 0.9);
+  border-radius: 16px;
+  box-shadow: 0 20px 40px rgba(0, 0, 0, 0.45);
+}
+h1 {
+  margin: 0 0 8px;
+  font-size: 28px;
+}
+.subtitle {
+  margin: 0 0 24px;
+  color: #9ca3af;
+}
+table {
+  width: 100%;
+  border-collapse: collapse;
+}
+th, td {
+  padding: 12px 16px;
+  text-align: left;
+}
+th {
+  font-size: 14px;
+  color: #9ca3af;
+  border-bottom: 1px solid #1f2937;
+}
+tr:nth-child(even) {
+  background: rgba(15, 23, 42, 0.9);
+}
+.price {
+  font-weight: 600;
+}
+.time {
+  font-size: 12px;
+  color: #9ca3af;
+}
